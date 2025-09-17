@@ -273,7 +273,14 @@ impl ShellBuilder {
         if let Some(task_command) = task_command {
             let mut combined_command = task_args.iter().fold(task_command, |mut command, arg| {
                 command.push(' ');
-                command.push_str(&self.kind.to_shell_variable(arg));
+                let arg_with_vars = self.kind.to_shell_variable(arg);
+                // Quote the argument if it contains spaces or other special characters
+                if let Ok(quoted_arg) = shlex::try_quote(&arg_with_vars) {
+                    command.push_str(&quoted_arg);
+                } else {
+                    // Fallback to unquoted if shlex fails
+                    command.push_str(&arg_with_vars);
+                }
                 command
             });
             if self.redirect_stdin {
@@ -328,5 +335,27 @@ mod test {
                 "echo $env.hello $env.world nothing --($env.something) $ ${test"
             ]
         );
+    }
+
+    #[test]
+    fn test_shell_argument_quoting_with_spaces() {
+        let shell = Shell::Program("bash".to_owned());
+        let shell_builder = ShellBuilder::new(None, &shell);
+
+        let (program, args) = shell_builder.build(
+            Some("node".into()),
+            &[
+                "/Users/test/Library/Application Support/Zed/cli.js".to_string(),
+                "/login".to_string(),
+            ],
+        );
+
+        assert_eq!(program, "bash");
+        assert_eq!(args.len(), 3);
+        assert_eq!(args[0], "-i");
+        assert_eq!(args[1], "-c");
+        // The argument with spaces should be quoted
+        assert!(args[2].contains("\"/Users/test/Library/Application Support/Zed/cli.js\""));
+        assert!(args[2].contains("/login"));
     }
 }
